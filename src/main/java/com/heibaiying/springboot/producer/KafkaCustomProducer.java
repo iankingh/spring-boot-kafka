@@ -1,5 +1,7 @@
 package com.heibaiying.springboot.producer;
 
+import java.util.concurrent.CompletableFuture;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
@@ -18,8 +20,8 @@ public class KafkaCustomProducer {
         this.kafkaTemplate = kafkaTemplate;
     }
 
-    public void sendMessage(String topic, String message) {
-        kafkaTemplate.send(topic, message).whenComplete((sendResult, throwable) -> {
+    public CompletableFuture<SendResult<String, String>> sendMessage(String topic, String message) {
+        return kafkaTemplate.send(topic, message).whenComplete((sendResult, throwable) -> {
             if (throwable != null) {
                 log.error("Failed to send message to topic {}", topic, throwable);
             } else {

@@ -5,8 +5,13 @@ import com.heibaiying.springboot.constant.Topic;
 import com.heibaiying.springboot.producer.KafkaCustomProducer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.SendResult;
-import org.springframework.web.bind.annotation.GetMapping;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -33,39 +38,43 @@ public class SendMsgController {
         this.objectMapper = objectMapper;
     }
 
-    /***
-     * 发送消息体为基本类型的消息  http://127.0.0.1:8080/sendSimple
-     */
-
-    @GetMapping("sendSimple")
-    public void sendSimple() {
-        producer.sendMessage(Topic.SIMPLE, "hello spring boot kafka");
+    @PostMapping("sendSimple")
+    public ResponseEntity<Void> sendSimple() {
+        return acknowledge(() -> producer.sendMessage(Topic.SIMPLE, "hello spring boot kafka"));
     }
 
-    /***
-     * 发送消息体为bean的消息  http://127.0.0.1:8080/sendBean
-     */
-    @GetMapping("sendBean")
-    public void sendBean() throws JacksonException {
+    @PostMapping("sendBean")
+    public ResponseEntity<Void> sendBean() throws JacksonException {
         Programmer programmer = new Programmer("xiaoming", 12, 21212.33f, new Date());
-        producer.sendMessage(Topic.BEAN, objectMapper.writeValueAsString(programmer));
+        String json = objectMapper.writeValueAsString(programmer);
+        return acknowledge(() -> producer.sendMessage(Topic.BEAN, json));
     }
 
+    @PostMapping("sendGroup")
+    public ResponseEntity<Void> sendGroup() {
+        return acknowledge(() -> {
+            CompletableFuture<?>[] sends = new CompletableFuture<?>[4];
+            for (int i = 0; i < sends.length; i++) {
+                sends[i] = kafkaTemplate.send(Topic.GROUP, i, "key", "hello group " + i);
+            }
+            return CompletableFuture.allOf(sends);
+        });
+    }
 
-    /***
-     * 多消费者组、组中多消费者对同一主题的消费情况   http://127.0.0.1:19091/sendGroup
-     */
-    @GetMapping("sendGroup")
-    public void sendGroup() {
-        for (int i = 0; i < 4; i++) {
-            kafkaTemplate.send(Topic.GROUP, i % 4, "key", "hello group " + i)
-                    .whenComplete((sendResult, throwable) -> {
-                        if (throwable != null) {
-                            log.error("发送消息失败", throwable);
-                        } else {
-                            log.info("发送结果: {}", sendResult);
-                        }
-                    });
+    private ResponseEntity<Void> acknowledge(Supplier<CompletableFuture<?>> send) {
+        try {
+            send.get().get(10, TimeUnit.SECONDS);
+            return ResponseEntity.ok().build();
+        } catch (TimeoutException e) {
+            log.warn("Kafka acknowledgement timed out", e);
+            return ResponseEntity.status(504).build();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ResponseEntity.status(503).build();
+        } catch (ExecutionException | org.springframework.kafka.KafkaException
+                 | org.apache.kafka.common.KafkaException e) {
+            log.error("Kafka send failed", e);
+            return ResponseEntity.status(503).build();
         }
     }
 }

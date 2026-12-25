@@ -41,6 +41,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "spring.kafka.listener.concurrency=1")
@@ -127,13 +128,14 @@ class KafkaMessagingIntegrationTest {
             return result;
         }).when(beanConsumer).consumer(any());
 
-        mvc.perform(get("/sendSimple")).andExpect(status().isOk());
+        mvc.perform(get("/sendSimple")).andExpect(status().isMethodNotAllowed());
+        mvc.perform(post("/sendSimple")).andExpect(status().isOk());
         ArgumentCaptor<ConsumerRecord<String, String>> simple = recordCaptor();
         verify(simpleConsumer, timeout(20000)).consume(simple.capture());
         assertEquals(Topic.SIMPLE, simple.getValue().topic());
         assertEquals("hello spring boot kafka", simple.getValue().value());
 
-        mvc.perform(get("/sendBean")).andExpect(status().isOk());
+        mvc.perform(post("/sendBean")).andExpect(status().isOk());
         // Completion follows the real listener's successful JSON decode, not just its invocation.
         ConsumerRecord<String, String> beanRecord = decodedBean.get(20, TimeUnit.SECONDS);
         assertEquals(Topic.BEAN, beanRecord.topic());
@@ -143,7 +145,7 @@ class KafkaMessagingIntegrationTest {
         assertEquals(21212.33f, bean.getSalary());
         assertNotNull(bean.getBirthday());
 
-        mvc.perform(get("/sendGroup")).andExpect(status().isOk());
+        mvc.perform(post("/sendGroup")).andExpect(status().isOk());
         ArgumentCaptor<ConsumerRecord<String, String>> first = recordCaptor();
         ArgumentCaptor<ConsumerRecord<String, String>> second = recordCaptor();
         ArgumentCaptor<ConsumerRecord<String, String>> duplicate = recordCaptor();

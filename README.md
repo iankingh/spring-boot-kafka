@@ -109,16 +109,16 @@ context 关闭后停止；fixture 的 shutdown 异常会导致测试失败，而
 
 ```bash
 # 发送普通字符串
-curl http://localhost:19091/sendSimple
+curl -X POST http://localhost:19091/sendSimple
 
 # 序列化 Programmer 为 JSON 后发送
-curl http://localhost:19091/sendBean
+curl -X POST http://localhost:19091/sendBean
 
 # 分别向分组主题的 0、1、2、3 分区发送消息
-curl http://localhost:19091/sendGroup
+curl -X POST http://localhost:19091/sendGroup
 ```
 
-接口用于触发发送，响应体为空；发送结果和消费结果输出在应用控制台。
+仅接受 POST。每次提交最多阻塞 3 秒，提交后最多等待 10 秒确认。全部消息获得确认后返回 200，发送失败返回 503，等待确认超时返回 504。超时可能仍会送达，分组发送也可能部分成功，请勿直接重试。
 
 ## 消费行为
 
@@ -137,12 +137,12 @@ curl http://localhost:19091/sendGroup
 - 生产者使用字符串序列化；对象示例使用 Spring Boot 管理的 Jackson 3 转换 JSON，
   不另行引入 JSON parser。
 - 生产者 `acks=1`、`retries=0`：broker leader 确认写入后即视为成功，不等待副本确认，
-  且 producer 不重试。异步发送失败只记录日志，HTTP 接口不等待或返回发送结果；
+  且 producer 不重试。HTTP 成功仅代表 leader 已确认，
   因此接口返回成功不保证消息已可靠保存，leader 故障也可能造成消息丢失。
 - 消费者启用周期性自动提交 offset（间隔 1 秒），listener 处理与 offset 提交不是原子操作：
   故障可能导致尚未处理的记录被跳过，也可能造成已处理记录重复消费。此示例没有实现
   手动提交、事务或 exactly-once 语义，不应视为可靠投递配置。
-- HTTP GET 接口会产生消息，属于演示设计，不应直接作为生产 API 约定。
+- 发送接口只允许 POST，GET 返回 405。
 - 修改 broker 地址、主题、副本数或消费策略时，以
   `application.yml`、`KafkaConfig.java` 和 `Topic.java` 的当前值为准。
 
